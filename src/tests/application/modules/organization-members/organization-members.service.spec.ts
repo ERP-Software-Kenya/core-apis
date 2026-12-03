@@ -54,14 +54,15 @@ function makeCreateHandler() {
   const roleRepo = { getAsync: jest.fn() };
   const locationRepo = { getAsync: jest.fn() };
   const userRepo = { findByEmailAsync: jest.fn() };
+  const orgMemberRepo = { findByUserAndOrgAsync: jest.fn() };
   const mail = { sendInvitation: jest.fn().mockResolvedValue(undefined) };
   const config = { get: jest.fn((key: string) => (key === 'ERP_INVITE_WEB_URL' ? 'https://invite.example/invitations' : undefined)) };
   const logger = { info: jest.fn(), error: jest.fn(), warn: jest.fn() };
   const handler = new CreateInvitationCommandHandler(
     repo as never, orgRepo as never, roleRepo as never, locationRepo as never,
-    userRepo as never, mail as never, config as never, logger as never,
+    userRepo as never, orgMemberRepo as never, mail as never, config as never, logger as never,
   );
-  return { handler, repo, orgRepo, roleRepo, locationRepo, userRepo, mail };
+  return { handler, repo, orgRepo, roleRepo, locationRepo, userRepo, orgMemberRepo, mail };
 }
 
 function makeAcceptHandler() {

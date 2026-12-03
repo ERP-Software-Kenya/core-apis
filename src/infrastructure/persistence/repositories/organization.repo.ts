@@ -22,4 +22,9 @@ export class OrganizationRepo extends BaseRepo<OrganizationEntity, Organization,
   public override get idColumnName(): keyof OrganizationEntity {
     return 'id';
   }
+
+  public async findByClerkOrgIdAsync(clerkOrgId: string): Promise<Organization | null> {
+    const entity = await this.internalRepo.findOne({ where: { clerkOrgId } });
+    return entity ? this.mapToModel(entity) : null;
+  }
 }

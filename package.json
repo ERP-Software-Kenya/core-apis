@@ -18,6 +18,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "e2e": "ts-node -r tsconfig-paths/register src/tests/e2e/e2e.runner.ts",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js",
     "migration:show": "npm run typeorm migration:show -- -d ./src/infrastructure/persistence/type-orm.config.ts",
     "migration:up": "npm run typeorm migration:run -- -d ./src/infrastructure/persistence/type-orm.config.ts",

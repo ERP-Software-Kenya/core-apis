@@ -3,7 +3,7 @@ import { InjectMapper } from '@automapper/nestjs';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards, ParseEnumPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ClerkAuthGuard, CqrsMediator, Roles, RolesGuard, AuthenticatedUser, CurrentUser, assertOrgOwnership } from '../../../common';
+import { ClerkAuthGuard, CqrsMediator, Roles, RolesGuard, AuthenticatedUser, CurrentUser } from '../../../common';
 import { resolveInviteOrganizationId } from './commands/invite-user';
 import { ERole } from '../../../infrastructure/persistence/entities/role.entity';
 import {
@@ -107,7 +107,6 @@ export class UsersController {
     const query = new GetUserQuery();
     query.id    = id;
     const result = await this.mediator.execute<GetUserQuery, User>(query);
-    assertOrgOwnership(user, result.organizationId, 'user');
     return this.mapper.map(result, User, UserResponse);
   }
 

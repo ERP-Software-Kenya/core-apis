@@ -1,11 +1,13 @@
 import { UserNotFoundException, UserRoleNotAllowedException } from '../../../common';
 import { ERole } from '../../../infrastructure';
+import { IOrgMemberRepo } from '../auth/i-org-member.repo';
 import { IRoleRepo } from '../roles';
 import { IUserRepo } from '../users';
 
 export async function assertRoleGrant(
   userRepo: IUserRepo,
   roleRepo: IRoleRepo,
+  orgMemberRepo: IOrgMemberRepo,
   params: {
     userId: string;
     roleId: string;
@@ -16,8 +18,11 @@ export async function assertRoleGrant(
   const targetUser = await userRepo.getAsync(params.userId);
   if (!targetUser) throw new UserNotFoundException(params.userId);
 
-  if (!params.callerIsSuperAdmin && targetUser.organizationId !== params.organizationId) {
-    throw new UserRoleNotAllowedException();
+  if (!params.callerIsSuperAdmin && params.organizationId) {
+    const membership = await orgMemberRepo.findByUserAndOrgAsync(params.userId, params.organizationId);
+    if (!membership || membership.status !== 'active') {
+      throw new UserRoleNotAllowedException();
+    }
   }
 
   const role = await roleRepo.getAsync(params.roleId);

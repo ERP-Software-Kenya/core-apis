@@ -291,9 +291,12 @@ export class QuotationRepo
         .getRawOne<{ value: string | null }>();
       const nextVersion = Number(maxVersion?.value ?? original.versionNumber) + 1;
       const baseNumber = original.quoteNumber.replace(/-v\d+$/, '');
-      const originalItems = await manager.find(QuotationItemEntity, {
+      const originalItemEntities = await manager.find(QuotationItemEntity, {
         where: { quotationId: original.id },
       });
+      const originalItems = originalItemEntities.map(
+        ({ id: _id, quotationId: _qid, quotation: _q, product: _p, variant: _v, ...fields }) => fields,
+      );
       const saved = await manager.save(QuotationEntity, manager.create(QuotationEntity, {
         quoteNumber: `${baseNumber}-v${nextVersion}`,
         versionNumber: nextVersion,

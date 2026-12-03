@@ -12,7 +12,6 @@ export class UserProfile {
 
 export class User {
   @AutoMap() public id: string;
-  @AutoMap() public organizationId: string;
   @AutoMap() public clerkUserId?: string;
   @AutoMap() public firstName: string;
   @AutoMap() public lastName: string;

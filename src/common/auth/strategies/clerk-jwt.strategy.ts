@@ -6,7 +6,8 @@ import { createClerkClient } from '@clerk/backend';
 import { passportJwtSecret } from 'jwks-rsa';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ExtractJwt, SecretOrKeyProvider, Strategy } from 'passport-jwt';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
+import { Request } from 'express';
 import { ICoreApiConfig } from '../../../configuration';
 import { UserEntity, UserRoleEntity, OrgMemberEntity, LocationEntity, BranchEntity } from '../../../infrastructure/persistence/entities';
 import { ERole } from '../../../infrastructure/persistence/entities/role.entity';
@@ -42,17 +43,18 @@ export class ClerkJwtStrategy extends PassportStrategy(Strategy, CLERK_STRATEGY)
         rateLimit: true,
         jwksRequestsPerMinute: 10,
         jwksUri: clerkCfg.jwksUrl,
-      }),
+      }) as SecretOrKeyProvider,
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       algorithms: ["RS256"],
       issuer,
       audience: clerkCfg.audience,
       ignoreExpiration: false,
+      passReqToCallback: true,
     });
     this.clerkClient = createClerkClient({ secretKey: clerkCfg.secretKey });
   }
 
-  public async validate(payload: ClerkJwtPayload): Promise<AuthenticatedUser> {
+  public async validate(request: Request, payload: ClerkJwtPayload): Promise<AuthenticatedUser> {
     const clerkCfg = this.configService.get<ICoreApiConfig["clerk"]>("clerk");
     if (payload.azp && clerkCfg.authorizedParties.length > 0 && !clerkCfg.authorizedParties.includes(payload.azp)) {
       throw new UnauthorizedException("Token was issued for an unauthorized application");
@@ -65,8 +67,6 @@ export class ClerkJwtStrategy extends PassportStrategy(Strategy, CLERK_STRATEGY)
         message: "Your session has ended. Please sign in again.",
       });
     }
-    // "pending" is not an expired session: the user has an unfinished Clerk task (e.g. no active
-    // organization). ClerkAuthGuard confines such sessions to @AllowPendingSession() endpoints.
     if (sessionStatus === "pending") {
       this.logger.warn({ sub: payload.sub, sid: payload.sid, org: payload.o?.id ?? null }, "Clerk session is pending");
     }
@@ -100,41 +100,56 @@ export class ClerkJwtStrategy extends PassportStrategy(Strategy, CLERK_STRATEGY)
         throw new UnauthorizedException("User account is inactive");
       }
       authUser.dbUserId = dbUser.id;
-      authUser.organizationId = dbUser.organizationId ?? undefined;
 
-      const [userRoles, orgMembers, managedBranch] = await Promise.all([
-        this.userRoleRepo.find({ where: { userId: dbUser.id }, relations: ['role'] }),
-        this.orgMemberRepo.find({ where: { userId: dbUser.id, status: 'active' }, relations: ['role'] }),
+      // Active org: prefer the X-Active-Org request header; otherwise use the earliest-joined active membership.
+      const headerOrgId = request.headers['x-active-org'] as string | undefined;
+      let activeOrgId: string | undefined;
+      if (headerOrgId) {
+        activeOrgId = headerOrgId;
+      } else {
+        const firstMembership = await this.orgMemberRepo.findOne({
+          where: { userId: dbUser.id, status: 'active' },
+          order: { joinedAt: 'ASC' },
+        });
+        activeOrgId = firstMembership?.organizationId;
+      }
+      authUser.organizationId = activeOrgId;
+
+      const [superAdminRole, orgMember, managedBranch] = await Promise.all([
+        this.userRoleRepo.findOne({
+          where: { userId: dbUser.id },
+          relations: ['role'],
+        }),
+        activeOrgId
+          ? this.orgMemberRepo.findOne({ where: { userId: dbUser.id, organizationId: activeOrgId, status: 'active' }, relations: ['role'] })
+          : Promise.resolve(null),
         this.branchRepo.findOne({ where: { userId: dbUser.id, isActive: true } }),
       ]);
 
-      const systemRoles = userRoles.map((ur) => ur.role?.name).filter(Boolean);
-      const orgRoles = orgMembers.map((om) => om.role?.name).filter(Boolean);
-      authUser.roles = [...new Set([...systemRoles, ...orgRoles])];
+      // SuperAdmin is a system-level role kept in user_roles; all others are org-scoped via org_members.
+      const roles: ERole[] = [];
+      if (superAdminRole?.role?.name === ERole.SuperAdmin) {
+        roles.push(ERole.SuperAdmin);
+      }
+      if (orgMember?.role?.name) {
+        roles.push(orgMember.role.name as ERole);
+      }
+      authUser.roles = [...new Set(roles)];
 
       const isAdministrator = authUser.roles.some((role) =>
         role === ERole.SuperAdmin || role === ERole.OrgAdmin);
-      const hasExplicitOrganizationScope = userRoles.some((assignment) =>
-        !assignment.locationId && assignment.role?.name !== ERole.BranchManager);
 
-      if (isAdministrator || hasExplicitOrganizationScope) {
+      if (isAdministrator) {
         authUser.hasOrgWideAccess = true;
+      } else if (orgMember?.locationId) {
+        // Location-scoped member (e.g. branch_manager) — load their assigned location.
+        const assignedLocation = await this.locationRepo.findOne({
+          where: { id: orgMember.locationId, organizationId: activeOrgId, isActive: true },
+          select: ['id'],
+        });
+        authUser.locationIds = assignedLocation ? [assignedLocation.id] : [];
+        authUser.hasOrgWideAccess = false;
       } else {
-        const directLocationIds = userRoles
-          .map((assignment) => assignment.locationId)
-          .filter((id): id is string => Boolean(id));
-        const activeDirectLocations = directLocationIds.length
-          ? await this.locationRepo.find({
-            where: {
-              id: In(directLocationIds),
-              organizationId: dbUser.organizationId,
-              isActive: true,
-            },
-            select: ['id'],
-          })
-          : [];
-
-        authUser.locationIds = activeDirectLocations.map((location) => location.id);
         authUser.hasOrgWideAccess = false;
       }
 
@@ -143,7 +158,7 @@ export class ClerkJwtStrategy extends PassportStrategy(Strategy, CLERK_STRATEGY)
         const branchLocs = await this.locationRepo.find({
           where: {
             branchId: managedBranch.id,
-            organizationId: dbUser.organizationId,
+            organizationId: activeOrgId,
             isActive: true,
           },
           select: ['id'],

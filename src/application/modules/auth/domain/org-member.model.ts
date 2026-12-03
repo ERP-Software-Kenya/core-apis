@@ -9,6 +9,7 @@ export class OrgMember {
   @AutoMap() public status: string;
   @AutoMap() public invitedById?: string;
   @AutoMap(() => Date) public joinedAt?: Date;
+  @AutoMap() public locationId?: string;
 
   role?: ERole;
 }

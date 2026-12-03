@@ -11,6 +11,7 @@ import { CORE_SCHEMA, ECoreTableName } from './e-core-table-name';
 import { OrganizationEntity } from './organization.entity';
 import { UserEntity } from './user.entity';
 import { RoleEntity } from './role.entity';
+import { LocationEntity } from './location.entity';
 
 const PK_NAME = 'PK_' + ECoreTableName.OrgMembers;
 
@@ -44,6 +45,11 @@ export class OrgMemberEntity {
   @AutoMap(() => Date)
   @Column({ name: 'joined_at', type: 'timestamp', nullable: true })
   public joinedAt?: Date;
+
+  /** Location this member is scoped to — null means org-wide access; set for branch-scoped roles (e.g. branch_manager). */
+  @AutoMap()
+  @Column({ name: 'location_id', type: 'uuid', nullable: true })
+  public locationId?: string;
 
   // ─── Relations ──────────────────────────────────────────────────────────────
 
@@ -82,4 +88,13 @@ export class OrgMemberEntity {
     foreignKeyConstraintName: `FK__${ECoreTableName.OrgMembers}__invited_by`,
   })
   public invitedBy?: UserEntity;
+
+  @AutoMap(() => LocationEntity)
+  @ManyToOne(() => LocationEntity, { nullable: true })
+  @JoinColumn({
+    name: 'location_id',
+    referencedColumnName: 'id',
+    foreignKeyConstraintName: `FK__${ECoreTableName.OrgMembers}__${ECoreTableName.Locations}`,
+  })
+  public location?: LocationEntity;
 }

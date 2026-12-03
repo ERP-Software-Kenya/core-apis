@@ -15,6 +15,7 @@ export class MeResult {
   user: User;
   organization?: Organization;
   membership?: OrgMember;
+  memberships: OrgMember[];
 }
 
 @QueryHandlerStrict(GetMeQuery)
@@ -30,14 +31,16 @@ export class GetMeQueryHandler implements IQueryHandler<GetMeQuery, MeResult> {
     const user = await this.userRepo.findByClerkIdAsync(query.clerkUserId);
     if (!user) throw new NotFoundException('User not found — call POST /auth/sync first');
 
+    const memberships = await this.orgMemberRepo.findByUserIdAsync(user.id);
+
     let organization: Organization | undefined;
     let membership: OrgMember | undefined;
 
-    if (user.organizationId) {
-      organization = await this.orgRepo.getAsync(user.organizationId);
-      membership = await this.orgMemberRepo.findByUserAndOrgAsync(user.id, user.organizationId);
+    if (memberships.length > 0) {
+      membership = memberships[0];
+      organization = await this.orgRepo.getAsync(membership.organizationId);
     }
 
-    return { user, organization, membership };
+    return { user, organization, membership, memberships };
   }
 }

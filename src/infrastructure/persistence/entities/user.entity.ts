@@ -4,14 +4,11 @@ import {
   CreateDateColumn,
   DeleteDateColumn,
   Entity,
-  JoinColumn,
-  ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { CORE_SCHEMA, ECoreTableName } from './e-core-table-name';
-import { OrganizationEntity } from './organization.entity';
 import { UserRoleEntity } from './user-role.entity';
 import { StockMovementEntity } from './stock-movement.entity';
 import { ActivityLogEntity } from './activity-log.entity';
@@ -23,11 +20,6 @@ export class UserEntity {
   @AutoMap()
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: PK_NAME })
   public id: string;
-
-  @AutoMap()
-  @Column({ type: 'uuid', nullable: true })
-  public organizationId?: string;
-
 
   @AutoMap()
   @Column({ type: 'varchar', length: 255, nullable: true })
@@ -78,15 +70,6 @@ export class UserEntity {
   public deletedAt?: Date;
 
   // ─── Relations ──────────────────────────────────────────────────────────────
-
-  @AutoMap(() => OrganizationEntity)
-  @ManyToOne(() => OrganizationEntity, (org) => org.users)
-  @JoinColumn({
-    name: 'organization_id',
-    referencedColumnName: 'id',
-    foreignKeyConstraintName: `FK__${ECoreTableName.Users}__${ECoreTableName.Organizations}`,
-  })
-  public organization: OrganizationEntity;
 
   @AutoMap(() => [UserRoleEntity])
   @OneToMany(() => UserRoleEntity, (ur) => ur.user)

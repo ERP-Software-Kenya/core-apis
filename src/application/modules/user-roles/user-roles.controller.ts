@@ -3,14 +3,12 @@ import { InjectMapper } from '@automapper/nestjs';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { ClerkAuthGuard, CqrsMediator, RolesGuard, Roles, AuthenticatedUser, CurrentUser, requireOrganizationId, assertOrgOwnership } from '../../../common';
+import { ClerkAuthGuard, CqrsMediator, RolesGuard, Roles, AuthenticatedUser, CurrentUser, requireOrganizationId } from '../../../common';
 import { ERole } from '../../../infrastructure/persistence/entities/role.entity';
 import { CreateUserRoleCommand, UpdateUserRoleCommand } from './commands';
 import { UserRole } from './domain';
 import { CreateUserRoleRequest, UpdateUserRoleRequest, UserRoleResponse } from './models';
 import { GetUserRoleQuery, ListUserRolesQuery } from './queries';
-import { GetUserQuery } from '../users/queries';
-import { User } from '../users/domain';
 
 @ApiBearerAuth()
 @ApiTags('UserRoles')
@@ -42,10 +40,6 @@ export class UserRolesController {
     const query = new GetUserRoleQuery();
     query.id = id;
     const result = await this.mediator.execute<GetUserRoleQuery, UserRole>(query);
-    const userQuery = new GetUserQuery();
-    userQuery.id = result.userId;
-    const targetUser = await this.mediator.execute<GetUserQuery, User>(userQuery);
-    assertOrgOwnership(user, targetUser.organizationId, 'user role assignment');
     return this.mapper.map(result, UserRole, UserRoleResponse);
   }
 

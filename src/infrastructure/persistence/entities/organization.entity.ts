@@ -4,12 +4,10 @@ import {
   CreateDateColumn,
   DeleteDateColumn,
   Entity,
-  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import { CORE_SCHEMA, ECoreTableName } from './e-core-table-name';
-import { UserEntity } from './user.entity';
 
 const PK_NAME = 'PK_' + ECoreTableName.Organizations;
 
@@ -91,9 +89,4 @@ export class OrganizationEntity {
   @DeleteDateColumn({ type: 'timestamp', nullable: true })
   public deletedAt?: Date;
 
-  // ─── Relations ──────────────────────────────────────────────────────────────
-
-  @AutoMap(() => [UserEntity])
-  @OneToMany(() => UserEntity, (user) => user.organization)
-  public users?: UserEntity[];
 }
