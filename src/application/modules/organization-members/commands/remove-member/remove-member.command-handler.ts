@@ -4,7 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { DataSource } from 'typeorm';
 import { CommandHandlerStrict } from '../../../../../common';
-import { ERole, OrgMemberEntity, UserEntity, UserRoleEntity } from '../../../../../infrastructure';
+import { ERole, OrgMemberEntity, UserRoleEntity } from '../../../../../infrastructure';
 import { RemoveMemberCommand } from './remove-member.command';
 
 @CommandHandlerStrict(RemoveMemberCommand)
@@ -17,7 +17,7 @@ export class RemoveMemberCommandHandler implements ICommandHandler<RemoveMemberC
   public async execute(command: RemoveMemberCommand): Promise<void> {
     this.logger.info(`Executing ${RemoveMemberCommand.name}`);
     const memberRepo = this.dataSource.getRepository(OrgMemberEntity);
-    const member = await memberRepo.findOne({ where: { id: command.memberId }, relations: { user: true } });
+    const member = await memberRepo.findOne({ where: { id: command.memberId } });
     if (!member) throw new NotFoundException('Member not found');
     this.assertCanManage(command.currentRoles, command.currentOrganizationId, member.organizationId);
     if (member.userId === command.currentUserId) throw new ConflictException('You cannot remove yourself');
@@ -25,9 +25,6 @@ export class RemoveMemberCommandHandler implements ICommandHandler<RemoveMemberC
       await manager.delete(UserRoleEntity, { userId: member.userId });
       member.status = 'removed';
       await manager.save(OrgMemberEntity, member);
-      member.user.organizationId = null as unknown as string;
-      member.user.isActive = true;
-      await manager.save(UserEntity, member.user);
     });
   }
 

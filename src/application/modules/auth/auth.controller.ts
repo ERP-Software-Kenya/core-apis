@@ -4,7 +4,7 @@ import { Mapper } from "@automapper/core";
 import { InjectMapper } from "@automapper/nestjs";
 import { InjectPinoLogger, PinoLogger } from "nestjs-pino";
 import { Throttle } from "@nestjs/throttler";
-import { AllowAnonymous, AllowPendingSession, AuthenticatedUser, ClerkAuthGuard, ClerkService, CqrsMediator, CurrentUser, isDev, isLocal, isTest } from "../../../common";
+import { AllowAnonymous, AllowPendingSession, AuthenticatedUser, ClerkAuthGuard, CqrsMediator, CurrentUser, isDev, isLocal, isTest } from "../../../common";
 import { SyncUserCommand } from "./commands/sync-user";
 import { OnboardOrganizationCommand, OnboardOrganizationResult } from "./commands/onboard-organization";
 import { RegisterMobileUserCommand } from "./commands/register-mobile-user";
@@ -50,7 +50,6 @@ export class AuthController {
     private readonly organizationSettings: OrganizationSettingsService,
     private readonly userSessions: UserSessionService,
     private readonly config: ConfigService<ICoreApiConfig>,
-    private readonly clerkService: ClerkService,
   ) {}
 
   @ApiOperation({ summary: "Receive verified Clerk session lifecycle events" })
@@ -170,7 +169,6 @@ export class AuthController {
       firstName: user.firstName,
       lastName: user.lastName,
       isActive: user.isActive,
-      organizationId: user.organizationId,
     };
   }
 
@@ -184,12 +182,7 @@ export class AuthController {
   @AllowPendingSession()
   @Post("organizations")
   public async onboardOrganization(@CurrentUser() currentUser: AuthenticatedUser, @Body() body: OnboardOrganizationRequest): Promise<OnboardOrganizationResponse> {
-    const clerkRole = await this.clerkService.getOrganizationMembershipRoleAsync(body.clerkOrgId, currentUser.clerkUserId);
-    if (clerkRole !== "org:admin") {
-      throw new ForbiddenException("Only the Clerk organization administrator can complete organization onboarding");
-    }
-
-    if (!currentUser.organizationId) {
+    if (!currentUser.dbUserId) {
       const syncCmd = new SyncUserCommand();
       syncCmd.clerkUserId = currentUser.clerkUserId;
       syncCmd.email = currentUser.email;
@@ -198,7 +191,6 @@ export class AuthController {
       syncCmd.imageUrl = currentUser.imageUrl;
       const syncedUser = await this.mediator.execute<SyncUserCommand, User>(syncCmd);
       currentUser.dbUserId = syncedUser.id;
-      currentUser.organizationId = syncedUser.organizationId;
     }
 
     const command = new OnboardOrganizationCommand();
@@ -298,6 +290,7 @@ export class AuthController {
         sessionStatus: currentUser.sessionStatus,
         organization: undefined,
         membership: undefined,
+        memberships: [],
         locationIds: [],
         branchId: currentUser.branchId,
         hasOrgWideAccess: false,
@@ -323,11 +316,24 @@ export class AuthController {
     if (result.membership) {
       membershipSummary = {
         id: result.membership.id,
+        organizationId: result.membership.organizationId,
         roleId: result.membership.roleId,
         status: result.membership.status,
         joinedAt: result.membership.joinedAt,
+        locationId: result.membership.locationId,
+        role: result.membership.role?.toString(),
       };
     }
+
+    const allMemberships: MembershipSummary[] = result.memberships.map((mem) => ({
+      id: mem.id,
+      organizationId: mem.organizationId,
+      roleId: mem.roleId,
+      status: mem.status,
+      joinedAt: mem.joinedAt,
+      locationId: mem.locationId,
+      role: mem.role?.toString(),
+    }));
 
     return {
       id: result.user.id,
@@ -341,6 +347,7 @@ export class AuthController {
       sessionStatus: currentUser.sessionStatus,
       organization: orgSummary,
       membership: membershipSummary,
+      memberships: allMemberships,
       locationIds: currentUser.locationIds ?? [],
       branchId: currentUser.branchId,
       hasOrgWideAccess: currentUser.hasOrgWideAccess ?? false,
@@ -383,18 +390,9 @@ export class AuthController {
    * (for example an account provisioned before org membership was mirrored). Our DB is the source of truth, so
    * mirror the membership; the client then activates the org and the session becomes active.
    */
-  private async healPendingSession(currentUser: AuthenticatedUser, user: User): Promise<void> {
-    if (currentUser.sessionStatus !== "pending" || !user.organizationId) return;
-    try {
-      const meQuery = new GetMeQuery();
-      meQuery.clerkUserId = currentUser.clerkUserId;
-      const clerkOrgId = (await this.mediator.execute<GetMeQuery, MeResult>(meQuery)).organization?.clerkOrgId;
-      if (!clerkOrgId) return;
-      const created = await this.clerkService.ensureOrganizationMembershipAsync(clerkOrgId, currentUser.clerkUserId);
-      this.logger.info({ clerkUserId: currentUser.clerkUserId, clerkOrgId, created }, "Healed pending Clerk session");
-    } catch (error) {
-      this.logger.error({ err: error, clerkUserId: currentUser.clerkUserId }, "Failed to heal pending Clerk session");
-    }
+  private async healPendingSession(_currentUser: AuthenticatedUser, _user: User): Promise<void> {
+    // Org membership is managed in our DB (org_members) — not mirrored to Clerk.
+    // Clerk's 5-member-per-org default limit makes it unsuitable for staff management.
   }
 
   private assertDevelopmentOnly(feature: string): void {

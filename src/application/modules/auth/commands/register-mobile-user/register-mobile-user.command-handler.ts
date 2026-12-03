@@ -6,7 +6,7 @@ import { DataSource } from 'typeorm';
 import { CommandHandlerStrict, CLERK_SERVICE, IClerkService } from '../../../../../common';
 import { USER_REPO } from '../../../../constants';
 import { IUserRepo } from '../../../users';
-import { UserEntity, UserRoleEntity, OrgMemberEntity } from '../../../../../infrastructure/persistence/entities';
+import { OrgMemberEntity } from '../../../../../infrastructure/persistence/entities';
 import { RegisterMobileUserCommand } from './register-mobile-user.command';
 
 @CommandHandlerStrict(RegisterMobileUserCommand)
@@ -37,19 +37,10 @@ export class RegisterMobileUserCommandHandler implements ICommandHandler<Registe
     });
 
     await this.dataSource.transaction(async (manager) => {
-      const locked = await manager.findOne(UserEntity, {
-        where: { id: user.id },
-        lock:  { mode: 'pessimistic_write' },
+      const existing = await manager.findOne(OrgMemberEntity, {
+        where: { userId: user.id, organizationId: command.organizationId },
       });
-      if (!locked || locked.organizationId) return;
-
-      locked.organizationId = command.organizationId;
-      await manager.save(UserEntity, locked);
-
-      await manager.save(UserRoleEntity, manager.create(UserRoleEntity, {
-        userId: user.id,
-        roleId: command.roleId,
-      }));
+      if (existing) return;
 
       await manager.save(OrgMemberEntity, manager.create(OrgMemberEntity, {
         userId:         user.id,

@@ -8,7 +8,7 @@ import { LOCATION_REPO, USER_REPO } from '../../../../constants';
 import { User } from '../../../users/domain';
 import { IUserRepo } from '../../../users';
 import { ILocationRepo } from '../../../locations';
-import { UserEntity, UserRoleEntity, OrgMemberEntity } from '../../../../../infrastructure/persistence/entities';
+import { UserEntity, OrgMemberEntity } from '../../../../../infrastructure/persistence/entities';
 import { SyncUserCommand } from './sync-user.command';
 import { AuthMailService } from '../../mail';
 
@@ -38,30 +38,29 @@ export class SyncUserCommandHandler implements ICommandHandler<SyncUserCommand, 
       new Date(user.updatedAt).getTime() - new Date(user.createdAt).getTime(),
     ) < 10_000;
 
-    if (!user.organizationId) {
-      let organizationId = command.organizationId;
-      let roleId = command.roleId;
-      let locationId = command.locationId;
-      if (!organizationId || !roleId) {
-        const invite = await this.clerkService.getInviteMetadataAsync(command.clerkUserId);
-        if (invite) {
-          organizationId = invite.organizationId;
-          roleId = invite.roleId;
-          locationId = locationId ?? invite.locationId;
-        }
+    // Always check for a pending invite — even users already in an org can join a second org.
+    let organizationId = command.organizationId;
+    let roleId = command.roleId;
+    let locationId = command.locationId;
+    if (!organizationId || !roleId) {
+      const invite = await this.clerkService.getInviteMetadataAsync(command.clerkUserId);
+      if (invite) {
+        organizationId = invite.organizationId;
+        roleId = invite.roleId;
+        locationId = locationId ?? invite.locationId;
       }
-      if (organizationId && roleId) {
-        if (locationId) {
-          const location = await this.locationRepo.getAsync(locationId).catch(() => undefined);
-          const owned = locationIdIfOwnedByOrg(location ?? undefined, organizationId, locationId);
-          if (!owned) {
-            this.logger.warn({ locationId }, 'Invite store no longer belongs to org — applying org-wide');
-          }
-          locationId = owned;
+    }
+    if (organizationId && roleId) {
+      if (locationId) {
+        const location = await this.locationRepo.getAsync(locationId).catch(() => undefined);
+        const owned = locationIdIfOwnedByOrg(location ?? undefined, organizationId, locationId);
+        if (!owned) {
+          this.logger.warn({ locationId }, 'Invite store no longer belongs to org — applying org-wide');
         }
-        await this.applyInvite(user.id, organizationId, roleId, locationId);
-        user = await this.userRepo.getAsync(user.id);
+        locationId = owned;
       }
+      await this.applyInvite(user.id, organizationId, roleId, locationId);
+      user = await this.userRepo.getAsync(user.id);
     }
 
     if (isNewUser && command.email) {
@@ -88,15 +87,7 @@ export class SyncUserCommandHandler implements ICommandHandler<SyncUserCommand, 
         where: { id: userId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!locked || locked.organizationId) return;
-
-      locked.organizationId = organizationId;
-      await manager.save(UserEntity, locked);
-
-      const existingRole = await manager.findOne(UserRoleEntity, { where: { userId } });
-      if (!existingRole) {
-        await manager.save(UserRoleEntity, manager.create(UserRoleEntity, { userId, roleId, locationId }));
-      }
+      if (!locked) return;
 
       const existingMember = await manager.findOne(OrgMemberEntity, { where: { userId, organizationId } });
       if (!existingMember) {
@@ -104,9 +95,15 @@ export class SyncUserCommandHandler implements ICommandHandler<SyncUserCommand, 
           organizationId,
           userId,
           roleId,
+          locationId,
           status: 'active',
           joinedAt: new Date(),
         }));
+      } else if (existingMember.roleId !== roleId || existingMember.locationId !== locationId) {
+        existingMember.roleId = roleId;
+        existingMember.locationId = locationId;
+        existingMember.status = 'active';
+        await manager.save(OrgMemberEntity, existingMember);
       }
     });
   }

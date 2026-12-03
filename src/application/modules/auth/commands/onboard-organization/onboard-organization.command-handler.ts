@@ -2,10 +2,9 @@ import { Inject } from "@nestjs/common";
 import { ICommandHandler } from "@nestjs/cqrs";
 import { InjectPinoLogger, PinoLogger } from "nestjs-pino";
 import { CommandHandlerStrict, OrganizationNotFoundException } from "../../../../../common";
-import { ORGANIZATION_REPO, ROLE_REPO, USER_REPO, ORG_MEMBER_REPO, ORGANIZATION_SETTING_REPO } from "../../../../constants";
+import { ORGANIZATION_REPO, ROLE_REPO, ORG_MEMBER_REPO, ORGANIZATION_SETTING_REPO } from "../../../../constants";
 import { Organization } from "../../../organizations/domain";
 import { IOrganizationRepo } from "../../../organizations";
-import { IUserRepo } from "../../../users";
 import { IRoleRepo } from "../../../roles";
 import { ERole } from "../../../../../infrastructure/persistence/entities/role.entity";
 import { IOrgMemberRepo } from "../../i-org-member.repo";
@@ -23,7 +22,6 @@ export class OnboardOrganizationResult {
 export class OnboardOrganizationCommandHandler implements ICommandHandler<OnboardOrganizationCommand, OnboardOrganizationResult> {
   constructor(
     @Inject(ORGANIZATION_REPO) private readonly orgRepo: IOrganizationRepo,
-    @Inject(USER_REPO) private readonly userRepo: IUserRepo,
     @Inject(ROLE_REPO) private readonly roleRepo: IRoleRepo,
     @Inject(ORG_MEMBER_REPO) private readonly orgMemberRepo: IOrgMemberRepo,
     @Inject(ORGANIZATION_SETTING_REPO) private readonly orgSettingRepo: IOrganizationSettingRepo,
@@ -34,17 +32,16 @@ export class OnboardOrganizationCommandHandler implements ICommandHandler<Onboar
   public async execute(command: OnboardOrganizationCommand): Promise<OnboardOrganizationResult> {
     this.logger.info({ dbUserId: command.dbUserId }, "Onboarding organization");
 
-    const existingUser = await this.userRepo.getAsync(command.dbUserId);
-    if (existingUser?.organizationId) {
-      const organization = await this.orgRepo.getAsync(existingUser.organizationId);
-      if (!organization) throw new OrganizationNotFoundException(existingUser.organizationId);
-      const membership = await this.orgMemberRepo.findByUserAndOrgAsync(existingUser.id, existingUser.organizationId);
-      if (!membership) {
-        throw new OrganizationNotFoundException(existingUser.organizationId);
+    // Idempotency: if this exact Clerk org was already onboarded, return the existing record.
+    if (command.clerkOrgId) {
+      const existingOrg = await this.orgRepo.findByClerkOrgIdAsync(command.clerkOrgId);
+      if (existingOrg) {
+        const membership = await this.orgMemberRepo.findByUserAndOrgAsync(command.dbUserId, existingOrg.id);
+        if (!membership) throw new OrganizationNotFoundException(existingOrg.id);
+        const roles = await this.roleRepo.allAsync();
+        const roleName = roles.find((r) => r.id === membership.roleId)?.name ?? "";
+        return { organization: existingOrg, membership, roleName };
       }
-      const roles = await this.roleRepo.allAsync();
-      const roleName = roles.find((r) => r.id === membership.roleId)?.name ?? "";
-      return { organization, membership, roleName };
     }
 
     const completedSteps: string[] = [];
@@ -74,12 +71,7 @@ export class OnboardOrganizationCommandHandler implements ICommandHandler<Onboar
       if (!orgAdminRole) throw new Error("OrgAdmin role not found in DB — run seeds first");
       completedSteps.push("role_resolved");
 
-      // Step 3 — link user's primary org
-      const user = await this.userRepo.getAsync(command.dbUserId);
-      await this.userRepo.updateAsync({ ...user, organizationId: org.id });
-      completedSteps.push("user_org_linked");
-
-      // Step 4 — create org membership with OrgAdmin role
+      // Step 3 — create org membership with OrgAdmin role
       const membership = await this.orgMemberRepo.createAsync({
         organizationId: org.id,
         userId: command.dbUserId,
@@ -89,7 +81,7 @@ export class OnboardOrganizationCommandHandler implements ICommandHandler<Onboar
       } as unknown as OrgMember);
       completedSteps.push("membership_created");
 
-      // Step 5 — initialize organization settings with onboarding values
+      // Step 4 — initialize organization settings with onboarding values
       const orgSetting = await this.orgSettingRepo.getOrCreateAsync(org.id);
       if (command.baseCurrencyCode || command.timeZone || command.fiscalYearStartMonth) {
         await this.orgSettingRepo.updateSettingsAsync({
@@ -108,10 +100,6 @@ export class OnboardOrganizationCommandHandler implements ICommandHandler<Onboar
       // Rollback in reverse — only steps that need cleanup
       if (completedSteps.includes("membership_created")) {
         // Membership will cascade-delete if org is removed
-      }
-      if (completedSteps.includes("user_org_linked")) {
-        const user = await this.userRepo.getAsync(command.dbUserId).catch(() => null);
-        if (user) await this.userRepo.updateAsync({ ...user, organizationId: null });
       }
       if (completedSteps.includes("org_created") && org) {
         await this.orgRepo.deleteAsync(org.id, true);

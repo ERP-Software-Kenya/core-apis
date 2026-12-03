@@ -7,7 +7,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { CommandHandlerStrict } from '../../../../../common';
 import {
   EOrganizationInvitationStatus, OrgMemberEntity, OrganizationInvitationEntity,
-  UserEntity, UserRoleEntity,
+  UserEntity,
 } from '../../../../../infrastructure';
 import { AcceptInvitationResponse } from '../../models';
 import { AcceptInvitationCommand } from './accept-invitation.command';
@@ -41,8 +41,10 @@ export class AcceptInvitationCommandHandler implements ICommandHandler<AcceptInv
   private async runAcceptance(
     manager: EntityManager, tokenHash: string, authenticatedEmail: string, command: AcceptInvitationCommand,
   ): Promise<AcceptInvitationResponse> {
+    // Lock the row first (no joins — FOR UPDATE cannot be applied to nullable outer join sides in Postgres)
+    await manager.query(`SELECT id FROM core.organization_invitations WHERE token_hash = $1 FOR UPDATE`, [tokenHash]);
     const invitation = await manager.findOne(OrganizationInvitationEntity, {
-      where: { tokenHash }, relations: { organization: true, role: true }, lock: { mode: 'pessimistic_write' },
+      where: { tokenHash }, relations: { organization: true, role: true },
     });
     if (!invitation) throw new NotFoundException('Invitation not found');
     if (invitation.emailNormalized !== authenticatedEmail) {
@@ -54,12 +56,8 @@ export class AcceptInvitationCommandHandler implements ICommandHandler<AcceptInv
       return this.buildResponse(invitation, member);
     }
     this.assertUsable(invitation);
-    if (user?.organizationId && user.organizationId !== invitation.organizationId) {
-      throw new ConflictException('User already belongs to another organization');
-    }
     user = await this.upsertUser(manager, user, command, authenticatedEmail, invitation.organizationId, invitation);
     const member = await this.upsertMember(manager, user.id, invitation);
-    await this.upsertUserRole(manager, user.id, invitation.roleId, invitation.locationId);
     invitation.status = EOrganizationInvitationStatus.Accepted;
     invitation.acceptedAt = new Date();
     invitation.acceptedByUserId = user.id;
@@ -70,18 +68,17 @@ export class AcceptInvitationCommandHandler implements ICommandHandler<AcceptInv
 
   private async upsertUser(
     manager: EntityManager, existing: UserEntity | null, command: AcceptInvitationCommand,
-    email: string, organizationId: string, invitation: OrganizationInvitationEntity,
+    email: string, _organizationId: string, invitation: OrganizationInvitationEntity,
   ): Promise<UserEntity> {
     if (!existing) {
       const user = manager.create(UserEntity, {
         clerkUserId: command.clerkUserId, email, firstName: command.firstName ?? invitation.firstName,
         lastName: command.lastName ?? invitation.lastName, avatarUrl: command.imageUrl,
-        isActive: true, organizationId,
+        isActive: true,
       });
       return manager.save(UserEntity, user);
     }
     existing.clerkUserId = command.clerkUserId;
-    existing.organizationId = organizationId;
     existing.isActive = true;
     existing.firstName = command.firstName ?? existing.firstName ?? invitation.firstName;
     existing.lastName = command.lastName ?? existing.lastName ?? invitation.lastName;
@@ -94,23 +91,14 @@ export class AcceptInvitationCommandHandler implements ICommandHandler<AcceptInv
       member = manager.create(OrgMemberEntity, {
         organizationId: invitation.organizationId, userId, roleId: invitation.roleId,
         invitedById: invitation.invitedByUserId, status: 'active', joinedAt: new Date(),
+        locationId: invitation.locationId ?? undefined,
       });
     } else {
       member.roleId = invitation.roleId;
+      member.locationId = invitation.locationId ?? undefined;
       member.status = 'active';
     }
     return manager.save(OrgMemberEntity, member);
-  }
-
-  private async upsertUserRole(manager: EntityManager, userId: string, roleId: string, locationId: string | undefined): Promise<void> {
-    let userRole = await manager.findOne(UserRoleEntity, { where: { userId } });
-    if (!userRole) {
-      userRole = manager.create(UserRoleEntity, { userId, roleId, locationId });
-    } else {
-      userRole.roleId = roleId;
-      userRole.locationId = locationId;
-    }
-    await manager.save(UserRoleEntity, userRole);
   }
 
   private assertUsable(invitation: OrganizationInvitationEntity): void {

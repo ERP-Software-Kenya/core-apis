@@ -10,9 +10,12 @@ export class OrganizationSummary {
 
 export class MembershipSummary {
   @ApiProperty() public id: string;
+  @ApiProperty() public organizationId: string;
   @ApiProperty() public roleId: string;
   @ApiProperty() public status: string;
   @ApiPropertyOptional() public joinedAt?: Date;
+  @ApiPropertyOptional() public locationId?: string;
+  @ApiPropertyOptional({ description: 'Role name e.g. org_admin, driver, packer' }) public role?: string;
 }
 
 export class MeResponse {
@@ -29,6 +32,8 @@ export class MeResponse {
   public sessionStatus: 'active' | 'pending';
   @ApiPropertyOptional({ type: OrganizationSummary }) public organization?: OrganizationSummary;
   @ApiPropertyOptional({ type: MembershipSummary }) public membership?: MembershipSummary;
+  @ApiProperty({ type: [MembershipSummary], description: 'All org memberships — one entry per org the user belongs to' })
+  public memberships: MembershipSummary[];
   @ApiProperty({ type: [String], description: 'Store location IDs the user is scoped to (empty if org-wide)' })
   public locationIds: string[];
   @ApiProperty({ description: 'True when the user can view all branches/locations' })
@@ -46,7 +51,6 @@ export class SyncUserResponse {
   @ApiPropertyOptional() public firstName?: string;
   @ApiPropertyOptional() public lastName?: string;
   @ApiProperty() public isActive: boolean;
-  @ApiPropertyOptional() public organizationId?: string;
 }
 
 export class OnboardOrganizationResponse {

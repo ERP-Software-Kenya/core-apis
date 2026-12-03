@@ -6,12 +6,13 @@ import { createHash, randomBytes } from 'crypto';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CommandHandlerStrict } from '../../../../../common';
 import {
-  LOCATION_REPO, ORGANIZATION_INVITATION_REPO, ORGANIZATION_REPO, ROLE_REPO, USER_REPO,
+  LOCATION_REPO, ORG_MEMBER_REPO, ORGANIZATION_INVITATION_REPO, ORGANIZATION_REPO, ROLE_REPO, USER_REPO,
 } from '../../../../constants';
 import { ILocationRepo } from '../../../locations';
 import { IOrganizationRepo } from '../../../organizations';
 import { IRoleRepo } from '../../../roles';
 import { IUserRepo } from '../../../users';
+import { IOrgMemberRepo } from '../../../auth/i-org-member.repo';
 import { EOrganizationInvitationStatus, ERole } from '../../../../../infrastructure';
 import { OrganizationInvitation } from '../../domain';
 import { IOrganizationInvitationRepo } from '../../i-organization-invitation.repo';
@@ -27,6 +28,7 @@ export class CreateInvitationCommandHandler implements ICommandHandler<CreateInv
     @Inject(ROLE_REPO) private readonly roleRepo: IRoleRepo,
     @Inject(LOCATION_REPO) private readonly locationRepo: ILocationRepo,
     @Inject(USER_REPO) private readonly userRepo: IUserRepo,
+    @Inject(ORG_MEMBER_REPO) private readonly orgMemberRepo: IOrgMemberRepo,
     private readonly mail: OrganizationInvitationMailService,
     private readonly config: ConfigService,
     @InjectPinoLogger(CreateInvitationCommandHandler.name) private readonly logger: PinoLogger,
@@ -69,11 +71,11 @@ export class CreateInvitationCommandHandler implements ICommandHandler<CreateInv
     if (location && location.organizationId !== organizationId) {
       throw new ForbiddenException('Location does not belong to this organization');
     }
-    if (existingUser?.organizationId === organizationId) {
-      throw new ConflictException('User is already a member of this organization');
-    }
-    if (existingUser?.organizationId) {
-      throw new ConflictException('User already belongs to another organization');
+    if (existingUser) {
+      const existingMembership = await this.orgMemberRepo.findByUserAndOrgAsync(existingUser.id, organizationId);
+      if (existingMembership?.status === 'active') {
+        throw new ConflictException('User is already a member of this organization');
+      }
     }
     if (pending) throw new ConflictException('A pending invitation already exists for this email');
   }

@@ -5,15 +5,14 @@ import { Mapper } from '@automapper/core';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { CommandHandlerStrict } from '../../../../../common';
 import { EActivityAction } from '../../../../../infrastructure/persistence/entities/activity-log.entity';
-import { BRANCH_REPO, LOCATION_REPO, ROLE_REPO, USER_REPO, USER_ROLE_REPO } from '../../../../constants';
+import { BRANCH_REPO, LOCATION_REPO, ORG_MEMBER_REPO, ROLE_REPO } from '../../../../constants';
 import { ActivityLogService } from '../../../../shared';
 import { Branch } from '../../domain';
 import { IBranchRepo } from '../..';
 import { ILocationRepo } from '../../../locations';
 import { assignLocationsToBranch, assertBranchManagerAssignment, loadBranchLocationIds } from '../../helpers';
-import { IUserRepo } from '../../../users';
 import { IRoleRepo } from '../../../roles';
-import { IUserRoleRepo } from '../../../user-roles';
+import { IOrgMemberRepo } from '../../../auth/i-org-member.repo';
 import { CreateBranchCommand } from './create-branch.command';
 
 @CommandHandlerStrict(CreateBranchCommand)
@@ -21,9 +20,8 @@ export class CreateBranchCommandHandler implements ICommandHandler<CreateBranchC
   constructor(
     @Inject(BRANCH_REPO) private readonly repo: IBranchRepo,
     @Inject(LOCATION_REPO) private readonly locationRepo: ILocationRepo,
-    @Inject(USER_REPO) private readonly userRepo: IUserRepo,
     @Inject(ROLE_REPO) private readonly roleRepo: IRoleRepo,
-    @Inject(USER_ROLE_REPO) private readonly userRoleRepo: IUserRoleRepo,
+    @Inject(ORG_MEMBER_REPO) private readonly orgMemberRepo: IOrgMemberRepo,
     private readonly activityLog: ActivityLogService,
     @InjectMapper() private readonly mapper: Mapper,
     @InjectPinoLogger(CreateBranchCommandHandler.name) private readonly logger: PinoLogger,
@@ -31,7 +29,7 @@ export class CreateBranchCommandHandler implements ICommandHandler<CreateBranchC
 
   public async execute(command: CreateBranchCommand): Promise<Branch> {
     this.logger.info(`Executing ${CreateBranchCommand.name}`);
-    await assertBranchManagerAssignment(command.userId, command.organizationId, undefined, this.userRepo, this.roleRepo, this.userRoleRepo, this.repo);
+    await assertBranchManagerAssignment(command.userId, command.organizationId, undefined, this.roleRepo, this.orgMemberRepo, this.repo);
     const branch = this.mapper.map(command, CreateBranchCommand, Branch);
     branch.isActive = true;
     branch.isMain = !(await this.repo.findMainAsync(command.organizationId));

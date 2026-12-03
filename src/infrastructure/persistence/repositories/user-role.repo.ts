@@ -26,8 +26,7 @@ export class UserRoleRepo extends BaseRepo<UserRoleEntity, UserRole, string, Pag
   public async allByOrganizationAsync(organizationId: string): Promise<UserRole[]> {
     const entities = await this.internalRepo
       .createQueryBuilder('ur')
-      .innerJoin('ur.user', 'u')
-      .where('u.organizationId = :organizationId', { organizationId })
+      .innerJoin('core.org_members', 'om', 'om.user_id = ur.user_id AND om.organization_id = :organizationId', { organizationId })
       .getMany();
     return this.mapper.mapArray(entities, UserRoleEntity, UserRole);
   }

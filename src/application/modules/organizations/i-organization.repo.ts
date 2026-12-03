@@ -10,6 +10,8 @@ export interface OrganizationFilter {
 
 export const ORGANIZATION_REPO = 'ORGANIZATION_REPO';
 
-export type IOrganizationRepo = IBaseRepo<Organization, string, PageableFilter<OrganizationFilter>, Filter<OrganizationFilter>>;
+export interface IOrganizationRepo extends IBaseRepo<Organization, string, PageableFilter<OrganizationFilter>, Filter<OrganizationFilter>> {
+  findByClerkOrgIdAsync(clerkOrgId: string): Promise<Organization | null>;
+}
 
 

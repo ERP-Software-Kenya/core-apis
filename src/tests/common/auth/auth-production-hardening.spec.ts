@@ -59,7 +59,7 @@ describe("Clerk JWT verification source contract", () => {
     expect(strategy).toContain("authUser.sessionStatus = sessionStatus");
     expect(strategy).toContain("if (!dbUser.isActive)");
     expect(strategy).toContain("status: 'active'");
-    expect(strategy).toContain("organizationId: dbUser.organizationId");
+    expect(strategy).toContain("firstMembership?.organizationId");
   });
 });
 
